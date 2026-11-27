@@ -200,6 +200,71 @@ static OQS_STATUS sig_test_correctness(const char *method_name, bool bitflips_al
 				fprintf(stderr, "ERROR: OQS_SIG_sign_with_ctx_str should only support up to 255 byte contexts\n");
 				goto err;
 			}
+			if (signature_len != 0) {
+				fprintf(stderr, "ERROR: OQS_SIG_sign_with_ctx_str should not report a signature length on failure\n");
+				goto err;
+			}
+
+			/* The context string is a byte string described by a pointer and a
+			   length. A NULL pointer combined with a nonzero length is invalid and
+			   must be rejected without touching key material or producing a
+			   signature length that could be mistaken for a valid one. */
+			signature_len = (size_t)-1;
+			rc = OQS_SIG_sign_with_ctx_str(sig, signature, &signature_len, message, message_len, NULL, 1, secret_key);
+			OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+			if (rc != OQS_ERROR) {
+				fprintf(stderr, "ERROR: OQS_SIG_sign_with_ctx_str should reject a NULL context string with a nonzero length\n");
+				goto err;
+			}
+			if (signature_len != 0) {
+				fprintf(stderr, "ERROR: OQS_SIG_sign_with_ctx_str should not report a signature length on failure\n");
+				goto err;
+			}
+
+#ifndef OQS_ENABLE_TEST_CONSTANT_TIME
+			rc = OQS_SIG_verify_with_ctx_str(sig, message, message_len, signature, sig->length_signature, NULL, 1, public_key);
+			OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+			if (rc != OQS_ERROR) {
+				fprintf(stderr, "ERROR: OQS_SIG_verify_with_ctx_str should reject a NULL context string with a nonzero length\n");
+				goto err;
+			}
+
+			/* A context string is not a C string: bytes after an embedded NUL are
+			   part of the authenticated context, and the context is bound to the
+			   message without being concatenated into it. */
+			{
+				uint8_t binary_ctx[3] = { 0x00, 0xff, 0x41 };
+				size_t binary_ctx_signature_len = 0;
+				rc = OQS_SIG_sign_with_ctx_str(sig, signature, &binary_ctx_signature_len, message, message_len, binary_ctx, sizeof(binary_ctx), secret_key);
+				OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+				if (rc != OQS_SUCCESS) {
+					fprintf(stderr, "ERROR: OQS_SIG_sign_with_ctx_str failed for a binary context\n");
+					goto err;
+				}
+				OQS_TEST_CT_DECLASSIFY(public_key, sig->length_public_key);
+				OQS_TEST_CT_DECLASSIFY(signature, binary_ctx_signature_len);
+				rc = OQS_SIG_verify_with_ctx_str(sig, message, message_len, signature, binary_ctx_signature_len, binary_ctx, sizeof(binary_ctx), public_key);
+				OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+				if (rc != OQS_SUCCESS) {
+					fprintf(stderr, "ERROR: OQS_SIG_verify_with_ctx_str failed for a binary context\n");
+					goto err;
+				}
+				/* Truncating at the embedded NUL must not verify. */
+				rc = OQS_SIG_verify_with_ctx_str(sig, message, message_len, signature, binary_ctx_signature_len, binary_ctx, 1, public_key);
+				OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+				if (rc != OQS_ERROR) {
+					fprintf(stderr, "ERROR: OQS_SIG_verify_with_ctx_str accepted a truncated binary context\n");
+					goto err;
+				}
+				/* A context-free signature on the same message must not verify. */
+				rc = OQS_SIG_verify(sig, message, message_len, signature, binary_ctx_signature_len, public_key);
+				OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+				if (rc != OQS_ERROR) {
+					fprintf(stderr, "ERROR: OQS_SIG_verify accepted a context-bound signature\n");
+					goto err;
+				}
+			}
+#endif
 		}
 	} else if (extended_tests) {
 		rc = OQS_SIG_sign_with_ctx_str(sig, signature, &signature_len, message, message_len, ctx, 1, secret_key);

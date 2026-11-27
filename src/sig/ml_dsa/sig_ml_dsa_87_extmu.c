@@ -133,6 +133,10 @@ OQS_API OQS_STATUS OQS_SIG_ml_dsa_87_extmu_verify(const uint8_t *message, size_t
 }
 
 OQS_API OQS_STATUS OQS_SIG_ml_dsa_87_extmu_sign_with_ctx_str(uint8_t *signature, size_t *signature_len, const uint8_t *message, size_t message_len, const uint8_t *ctx_str, size_t ctx_str_len, const uint8_t *secret_key) {
+	if (signature_len == NULL) {
+		return OQS_ERROR;
+	}
+	*signature_len = 0;
 	if (message_len != OQS_SIG_ml_dsa_87_extmu_length_mu) {
 		return OQS_ERROR;
 	}

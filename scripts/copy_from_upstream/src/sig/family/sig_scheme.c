@@ -287,6 +287,16 @@ OQS_API OQS_STATUS OQS_SIG_{{ family }}_{{ scheme['scheme'] }}_verify(const uint
 {%- set default_impl = scheme['metadata']['implementations'] | selectattr("name", "equalto", scheme['default_implementation']) | first %}
 {%- if 'api-with-context-string' in default_impl and default_impl['api-with-context-string'] %}
 OQS_API OQS_STATUS OQS_SIG_{{ family }}_{{ scheme['scheme'] }}_sign_with_ctx_str(uint8_t *signature, size_t *signature_len, const uint8_t *message, size_t message_len, const uint8_t *ctx_str, size_t ctx_str_len, const uint8_t *secret_key) {
+	if (signature_len == NULL) {
+		return OQS_ERROR;
+	}
+	*signature_len = 0;
+	/* The context string is a byte string of ctx_str_len bytes, not a C string;
+	   a NULL pointer is only meaningful for an empty context. Checked before any
+	   key material is used, and a failed call never reports a signature length. */
+	if (ctx_str == NULL && ctx_str_len != 0) {
+		return OQS_ERROR;
+	}
 {%- if scheme.is_extmu %}
 	if (message_len != OQS_SIG_{{ family }}_{{ scheme['scheme'] }}_length_mu) {
 		return OQS_ERROR;
@@ -327,6 +337,12 @@ OQS_API OQS_STATUS OQS_SIG_{{ family }}_{{ scheme['scheme'] }}_sign_with_ctx_str
 }
 
 OQS_API OQS_STATUS OQS_SIG_{{ family }}_{{ scheme['scheme'] }}_verify_with_ctx_str(const uint8_t *message, size_t message_len, const uint8_t *signature, size_t signature_len, const uint8_t *ctx_str, size_t ctx_str_len, const uint8_t *public_key) {
+	/* The context string is a byte string of ctx_str_len bytes, not a C string;
+	   a NULL pointer is only meaningful for an empty context. Checked before any
+	   key material is used. */
+	if (ctx_str == NULL && ctx_str_len != 0) {
+		return OQS_ERROR;
+	}
 {%- if scheme.is_extmu %}
 	if (message_len != OQS_SIG_{{ family }}_{{ scheme['scheme'] }}_length_mu) {
 		return OQS_ERROR;
@@ -369,6 +385,10 @@ OQS_API OQS_STATUS OQS_SIG_{{ family }}_{{ scheme['scheme'] }}_verify_with_ctx_s
 
 OQS_API OQS_STATUS OQS_SIG_{{ family }}_{{ scheme['scheme'] }}_sign_with_ctx_str(uint8_t *signature, size_t *signature_len, const uint8_t *message, size_t message_len, const uint8_t *ctx_str, size_t ctx_str_len, const uint8_t *secret_key) {
 {%- if scheme.is_extmu %}
+	if (signature_len == NULL) {
+		return OQS_ERROR;
+	}
+	*signature_len = 0;
 	if (message_len != OQS_SIG_{{ family }}_{{ scheme['scheme'] }}_length_mu) {
 		return OQS_ERROR;
 	}

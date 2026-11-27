@@ -737,8 +737,8 @@ typedef struct OQS_SIG {
 	 * @param[out] signature_len The actual length of the signature. May be smaller than `length_signature` for some algorithms since some algorithms have variable length signatures.
 	 * @param[in] message The message to sign represented as a byte string.
 	 * @param[in] message_len The length of the message to sign.
-	 * @param[in] ctx_str The context string used for the signature. This value can be set to NULL if a context string is not needed (i.e., for algorithms that do not support context strings or if an empty context string is used).
-	 * @param[in] ctx_str_len The context string used for the signature. This value can be set to 0 if a context string is not needed (i.e., for algorithms that do not support context strings or if an empty context string is used).
+	 * @param[in] ctx_str The context string used for the signature. This is a byte string of `ctx_str_len` bytes, not a NUL-terminated C string, so it may contain zero bytes. It can be set to NULL when no context string is used (i.e., for algorithms that do not support context strings, or for an empty context string); a NULL pointer with a nonzero `ctx_str_len` is rejected.
+	 * @param[in] ctx_str_len The length of the context string in bytes. This value can be set to 0 when no context string is used (i.e., for algorithms that do not support context strings, or for an empty context string).
 	 * @param[in] secret_key The secret key represented as a byte string.
 	 * @return OQS_SUCCESS or OQS_ERROR
 	 */
@@ -763,8 +763,8 @@ typedef struct OQS_SIG {
 	 * @param[in] message_len The length of the message.
 	 * @param[in] signature The signature on the message represented as a byte string.
 	 * @param[in] signature_len The length of the signature.
-	 * @param[in] ctx_str The context string for the signature. This value can be set to NULL if a context string is not needed (i.e., for algorithms that do not support context strings or if an empty context string is used).
-	 * @param[in] ctx_str_len The length of the context string. This value can be set to 0 if a context string is not needed (i.e., for algorithms that do not support context strings or if an empty context string is used).
+	 * @param[in] ctx_str The context string for the signature. This is a byte string of `ctx_str_len` bytes, not a NUL-terminated C string, so it may contain zero bytes. It can be set to NULL when no context string is used (i.e., for algorithms that do not support context strings, or for an empty context string); a NULL pointer with a nonzero `ctx_str_len` is rejected.
+	 * @param[in] ctx_str_len The length of the context string in bytes. This value can be set to 0 when no context string is used (i.e., for algorithms that do not support context strings, or for an empty context string).
 	 * @param[in] public_key The public key represented as a byte string.
 	 * @return OQS_SUCCESS or OQS_ERROR
 	 */
@@ -836,11 +836,11 @@ OQS_API OQS_STATUS OQS_SIG_sign(const OQS_SIG *sig, uint8_t *signature, size_t *
  *
  * @param[in] sig The OQS_SIG object representing the signature scheme.
  * @param[out] signature The signature on the message represented as a byte string.
- * @param[out] signature_len The actual length of the signature. May be smaller than `length_signature` for some algorithms since some algorithms have variable length signatures.
+ * @param[out] signature_len The actual length of the signature. May be smaller than `length_signature` for some algorithms since some algorithms have variable length signatures. On failure, the value is set to 0 so a rejected call cannot be mistaken for a produced signature.
  * @param[in] message The message to sign represented as a byte string.
  * @param[in] message_len The length of the message to sign.
- * @param[in] ctx_str The context string used for the signature. This value can be set to NULL if a context string is not needed (i.e., for algorithms that do not support context strings or if an empty context string is used).
- * @param[in] ctx_str_len The context string used for the signature. This value can be set to 0 if a context string is not needed (i.e., for algorithms that do not support context strings or if an empty context string is used).
+ * @param[in] ctx_str The context string used for the signature. This is a byte string of `ctx_str_len` bytes, not a NUL-terminated C string, so it may contain zero bytes. It can be set to NULL when no context string is used (i.e., for algorithms that do not support context strings, or for an empty context string); a NULL pointer with a nonzero `ctx_str_len` is rejected.
+ * @param[in] ctx_str_len The length of the context string in bytes. This value can be set to 0 when no context string is used (i.e., for algorithms that do not support context strings, or for an empty context string).
  * @param[in] secret_key The secret key represented as a byte string.
  * @return OQS_SUCCESS or OQS_ERROR
  */
@@ -881,8 +881,8 @@ OQS_API OQS_STATUS OQS_SIG_verify(const OQS_SIG *sig, const uint8_t *message, si
  * @param[in] message_len The length of the message.
  * @param[in] signature The signature on the message represented as a byte string.
  * @param[in] signature_len The length of the signature.
- * @param[in] ctx_str The context string used for the signature. This value can be set to NULL if a context string is not needed (i.e., for algorithms that do not support context strings or if an empty context string is used).
- * @param[in] ctx_str_len The context string used for the signature. This value can be set to 0 if a context string is not needed (i.e., for algorithms that do not support context strings or if an empty context string is used).
+ * @param[in] ctx_str The context string used for the signature. This is a byte string of `ctx_str_len` bytes, not a NUL-terminated C string, so it may contain zero bytes. It can be set to NULL when no context string is used (i.e., for algorithms that do not support context strings, or for an empty context string); a NULL pointer with a nonzero `ctx_str_len` is rejected.
+ * @param[in] ctx_str_len The length of the context string in bytes. This value can be set to 0 when no context string is used (i.e., for algorithms that do not support context strings, or for an empty context string).
  * @param[in] public_key The public key represented as a byte string.
  * @return OQS_SUCCESS or OQS_ERROR
  */

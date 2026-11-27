@@ -4157,11 +4157,25 @@ OQS_API OQS_STATUS OQS_SIG_sign(const OQS_SIG *sig, uint8_t *signature, size_t *
 }
 
 OQS_API OQS_STATUS OQS_SIG_sign_with_ctx_str(const OQS_SIG *sig, uint8_t *signature, size_t *signature_len, const uint8_t *message, size_t message_len, const uint8_t *ctx_str, size_t ctx_str_len, const uint8_t *secret_key) {
-	if (sig == NULL || sig->sign_with_ctx_str == NULL || sig->sign_with_ctx_str(signature, signature_len, message, message_len, ctx_str, ctx_str_len, secret_key) != OQS_SUCCESS) {
+	if (signature_len == NULL) {
 		return OQS_ERROR;
-	} else {
-		return OQS_SUCCESS;
 	}
+	/* A context string is a byte string described by a pointer and a length,
+	   not a C string: a NULL pointer is only valid together with a zero
+	   length. Rejecting the invalid combination here, before any key material
+	   is used, keeps the generic entry consistent with the per-algorithm ones. */
+	if (sig == NULL || sig->sign_with_ctx_str == NULL || (ctx_str == NULL && ctx_str_len != 0)) {
+		*signature_len = 0;
+		return OQS_ERROR;
+	}
+	/* `signature_len` may carry the output buffer size into the algorithm on
+	   entry, so it is only cleared on failure, never before delegating. This
+	   guarantees that a failed call cannot report a usable signature length. */
+	if (sig->sign_with_ctx_str(signature, signature_len, message, message_len, ctx_str, ctx_str_len, secret_key) != OQS_SUCCESS) {
+		*signature_len = 0;
+		return OQS_ERROR;
+	}
+	return OQS_SUCCESS;
 }
 
 OQS_API OQS_STATUS OQS_SIG_verify(const OQS_SIG *sig, const uint8_t *message, size_t message_len, const uint8_t *signature, size_t signature_len, const uint8_t *public_key) {
@@ -4173,6 +4187,13 @@ OQS_API OQS_STATUS OQS_SIG_verify(const OQS_SIG *sig, const uint8_t *message, si
 }
 
 OQS_API OQS_STATUS OQS_SIG_verify_with_ctx_str(const OQS_SIG *sig, const uint8_t *message, size_t message_len, const uint8_t *signature, size_t signature_len, const uint8_t *ctx_str, size_t ctx_str_len, const uint8_t *public_key) {
+	/* A context string is a byte string described by a pointer and a length,
+	   not a C string: a NULL pointer is only valid together with a zero
+	   length. Rejecting the invalid combination here, before any key material
+	   is used, keeps the generic entry consistent with the per-algorithm ones. */
+	if (ctx_str == NULL && ctx_str_len != 0) {
+		return OQS_ERROR;
+	}
 	if (sig == NULL || sig->verify_with_ctx_str == NULL || sig->verify_with_ctx_str(message, message_len, signature, signature_len, ctx_str, ctx_str_len, public_key) != OQS_SUCCESS) {
 		return OQS_ERROR;
 	} else {

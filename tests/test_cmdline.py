@@ -69,6 +69,20 @@ def test_sig_stfl_lms_regressions():
         [helpers.path_to_executable('test_sig_stfl_lms_regressions')],
     )
 
+
+@helpers.filtered_test
+@helpers.test_requires_build_options(
+    "OQS_ALLOW_STFL_KEY_AND_SIG_GEN",
+    "OQS_ENABLE_SIG_STFL_LMS",
+    "OQS_ENABLE_SIG_STFL_XMSS",
+    "OQS_ENABLE_SIG_STFL_lms_sha256_h5_w8",
+    "OQS_ENABLE_SIG_STFL_xmss_sha256_h10",
+)
+def test_sig_stfl_sk_handling():
+    helpers.run_subprocess(
+        [helpers.path_to_executable('test_sig_stfl_sk_handling')],
+    )
+
 if __name__ == "__main__":
     import sys
     pytest.main(sys.argv)

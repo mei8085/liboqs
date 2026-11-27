@@ -66,6 +66,10 @@ OQS_STATUS OQS_SECRET_KEY_XMSS_serialize_key(uint8_t **sk_buf_ptr, size_t *sk_le
 		return OQS_ERROR;
 	}
 
+	/* Never hand a partially populated output back to the caller. */
+	*sk_buf_ptr = NULL;
+	*sk_len = 0;
+
 	/* Lock the key if possible */
 	if (OQS_SECRET_KEY_XMSS_acquire_lock(sk) != OQS_SUCCESS) {
 		return OQS_ERROR;
@@ -73,19 +77,23 @@ OQS_STATUS OQS_SECRET_KEY_XMSS_serialize_key(uint8_t **sk_buf_ptr, size_t *sk_le
 
 	uint8_t *sk_buf = OQS_MEM_malloc(sk->length_secret_key * sizeof(uint8_t));
 	if (sk_buf == NULL) {
+		/* Release the lock we acquired; the object state itself is untouched. */
+		OQS_SECRET_KEY_XMSS_release_lock(sk);
 		return OQS_ERROR;
 	}
 
 	// Simply copy byte string of secret_key_data
 	memcpy(sk_buf, sk->secret_key_data, sk->length_secret_key);
 
-	*sk_buf_ptr = sk_buf;
-	*sk_len = sk->length_secret_key;
-
-	/* Unlock the key if possible */
+	/* Unlock the key if possible. On failure destroy the sensitive copy instead
+	 * of returning it, so a failed operation never delivers usable key material. */
 	if (OQS_SECRET_KEY_XMSS_release_lock(sk) != OQS_SUCCESS) {
+		OQS_MEM_secure_free(sk_buf, sk->length_secret_key);
 		return OQS_ERROR;
 	}
+
+	*sk_buf_ptr = sk_buf;
+	*sk_len = sk->length_secret_key;
 
 	return OQS_SUCCESS;
 }
@@ -110,13 +118,19 @@ OQS_STATUS OQS_SECRET_KEY_XMSS_inner_serialize_key(uint8_t **sk_buf_ptr, size_t 
 	return OQS_SUCCESS;
 }
 
-/* Deserialize XMSS byte string into an XMSS secret key data. */
+/* Deserialize XMSS byte string into an XMSS secret key data.
+ * The XMSS object owns a fixed-size key buffer from construction time, so the
+ * whole state is replaced atomically in that single copy; a length mismatch is
+ * rejected before any byte of the existing state is touched. */
 OQS_STATUS OQS_SECRET_KEY_XMSS_deserialize_key(OQS_SIG_STFL_SECRET_KEY *sk, const uint8_t *sk_buf, const size_t sk_len, XMSS_UNUSED_ATT void *context) {
 #ifndef OQS_ALLOW_XMSS_KEY_AND_SIG_GEN
 	return OQS_ERROR;
-#endif
+#else
+	if (sk == NULL || sk_buf == NULL || sk->secret_key_data == NULL) {
+		return OQS_ERROR;
+	}
 
-	if (sk == NULL || sk_buf == NULL || (sk_len != sk->length_secret_key)) {
+	if (sk_len != sk->length_secret_key) {
 		return OQS_ERROR;
 	}
 
@@ -124,6 +138,7 @@ OQS_STATUS OQS_SECRET_KEY_XMSS_deserialize_key(OQS_SIG_STFL_SECRET_KEY *sk, cons
 	sk->context = context;
 
 	return OQS_SUCCESS;
+#endif
 }
 
 void OQS_SECRET_KEY_XMSS_set_store_cb(OQS_SIG_STFL_SECRET_KEY *sk, secure_store_sk store_cb, void *context) {

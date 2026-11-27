@@ -30,6 +30,8 @@ OQS_API OQS_STATUS OQS_SIG_STFL_alg_xmss_sign(uint8_t *signature, size_t *signat
 	if (signature == NULL || signature_len == NULL || message == NULL || secret_key == NULL || secret_key->secret_key_data == NULL) {
 		return OQS_ERROR;
 	}
+	/* A failure never delivers a consumable (partial) signature. */
+	*signature_len = 0;
 
 	/* Don't even attempt signing without a way to safe the updated private key */
 	if (secret_key->secure_store_scrt_key == NULL) {
@@ -59,10 +61,27 @@ OQS_API OQS_STATUS OQS_SIG_STFL_alg_xmss_sign(uint8_t *signature, size_t *signat
 	// Store updated private key securely
 	status = secret_key->secure_store_scrt_key(sk_key_buf_ptr, sk_key_buf_len, secret_key->context);
 	OQS_MEM_secure_free(sk_key_buf_ptr, sk_key_buf_len);
+	if (status != OQS_SUCCESS) {
+		goto err;
+	}
+	goto out;
 
 err:
+	/* The updated state could not be persisted, so the produced signature is
+	 * not safe to use: cleanse it and report no output to the caller. */
+	if (sig_length != 0) {
+		OQS_MEM_cleanse(signature, (size_t)sig_length);
+	}
+	*signature_len = 0;
+	status = OQS_ERROR;
+
+out:
 	/* Unlock the key if possible */
 	if (OQS_SECRET_KEY_XMSS_release_lock(secret_key) != OQS_SUCCESS) {
+		if (sig_length != 0) {
+			OQS_MEM_cleanse(signature, (size_t)sig_length);
+		}
+		*signature_len = 0;
 		return OQS_ERROR;
 	}
 

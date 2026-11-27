@@ -283,12 +283,13 @@ err:
 passed:
 	OQS_MEM_secure_free(sk_key_buf, sk_key_buf_len);
 
-	/* Unlock secret to ensure OTS use */
+	/* Unlock secret to ensure OTS use. If the lock cannot be released the
+	 * produced signature is not safe to hand back: cleanse it and fail. */
 	if (locked && OQS_SIG_STFL_SECRET_KEY_unlock(secret_key) != OQS_SUCCESS) {
-		if (status == OQS_SUCCESS && produced_length != 0) {
+		if (produced_length != 0) {
 			OQS_MEM_cleanse(signature, produced_length);
-			*signature_length = 0;
 		}
+		*signature_length = 0;
 		status = OQS_ERROR;
 	}
 	return status;
@@ -872,6 +873,10 @@ OQS_STATUS oqs_serialize_lms_key(uint8_t **sk_key, size_t *sk_len, const OQS_SIG
 		return OQS_ERROR;
 	}
 
+	/* Guard against size_t overflow when the two components are combined. */
+	if (lms_key_data->len_sec_key > SIZE_MAX - lms_key_data->len_aux_data) {
+		return OQS_ERROR;
+	}
 	size_t key_len = lms_key_data->len_aux_data + lms_key_data->len_sec_key;
 
 	if (key_len == 0) {
@@ -893,11 +898,15 @@ OQS_STATUS oqs_serialize_lms_key(uint8_t **sk_key, size_t *sk_len, const OQS_SIG
 	}
 
 	if (lms_key_data->len_aux_data != 0) {
+		if (lms_key_data->aux_data == NULL) {
+			OQS_MEM_secure_free(sk_key_buf, key_len);
+			return OQS_ERROR;
+		}
 		memcpy(sk_key_buf + lms_key_data->len_sec_key, lms_key_data->aux_data, lms_key_data->len_aux_data);
 	}
 
 	*sk_key = sk_key_buf;
-	*sk_len = sk->length_secret_key + lms_key_data->len_aux_data;
+	*sk_len = key_len;
 
 	return OQS_SUCCESS;
 }
@@ -909,6 +918,10 @@ OQS_STATUS oqs_serialize_lms_key(uint8_t **sk_key, size_t *sk_len, const OQS_SIG
  */
 OQS_STATUS oqs_deserialize_lms_key(OQS_SIG_STFL_SECRET_KEY *sk, const uint8_t *sk_buf, const size_t sk_len, void *context, uint32_t expected_oid) {
 
+#ifndef OQS_ALLOW_LMS_KEY_AND_SIG_GEN
+	(void)expected_oid;
+	return OQS_ERROR;
+#else
 	oqs_lms_key_data *lms_key_data = NULL;
 	uint8_t *lms_sk = NULL;
 	uint8_t *lms_aux = NULL;
@@ -919,16 +932,12 @@ OQS_STATUS oqs_deserialize_lms_key(OQS_SIG_STFL_SECRET_KEY *sk, const uint8_t *s
 		return OQS_ERROR;
 	}
 
-#ifndef OQS_ALLOW_LMS_KEY_AND_SIG_GEN
-	return OQS_ERROR;
-#endif
-
-	aux_buf_len = sk_len - lms_sk_len;
 	if (sk->secret_key_data) {
-		// Key data already present
-		// We dont want to trample over data
+		// Key data already present: never trample over a still-valid key identity.
 		return OQS_ERROR;
 	}
+
+	aux_buf_len = sk_len - lms_sk_len;
 
 	unsigned levels = 0;
 
@@ -976,18 +985,24 @@ OQS_STATUS oqs_deserialize_lms_key(OQS_SIG_STFL_SECRET_KEY *sk, const uint8_t *s
 		lms_key_data->len_aux_data = aux_buf_len;
 	}
 
+	/* Publish the restored key only once every component is in place, so a
+	 * resource failure above leaves the caller's object untouched. */
 	sk->context = context;
 	sk->secret_key_data = lms_key_data;
-	goto success;
+	return OQS_SUCCESS;
 
 err:
-	OQS_MEM_secure_free(lms_key_data, sizeof(oqs_lms_key_data));
-	OQS_MEM_secure_free(lms_sk, lms_sk_len);
+	/* Every allocation is owned by this function until publication above, so
+	 * release all sensitive temporaries here. */
 	OQS_MEM_secure_free(lms_aux, aux_buf_len);
+	OQS_MEM_secure_free(lms_sk, lms_sk_len);
+	if (lms_key_data != NULL) {
+		lms_key_data->sec_key = NULL;
+		lms_key_data->aux_data = NULL;
+		OQS_MEM_secure_free(lms_key_data, sizeof(oqs_lms_key_data));
+	}
 	return OQS_ERROR;
-
-success:
-	return OQS_SUCCESS;
+#endif
 }
 
 void oqs_lms_key_set_store_cb(OQS_SIG_STFL_SECRET_KEY *sk, secure_store_sk store_cb, void *context) {

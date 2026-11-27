@@ -105,6 +105,317 @@ cleanup:
 	}
 	return retval;
 }
+
+/* Resolve the algorithm-specific decapsulation entry point for an ML-KEM
+ * instance created through the generic OQS_KEM_new() interface. Returns NULL
+ * for non-ML-KEM algorithms or if the variant is not compiled in. */
+typedef OQS_STATUS (*mlkem_alg_decaps_fn)(uint8_t *shared_secret, const uint8_t *ciphertext, const uint8_t *secret_key);
+
+static mlkem_alg_decaps_fn mlkem_alg_decaps(const OQS_KEM *kem) {
+	if (strcasecmp(kem->method_name, OQS_KEM_alg_ml_kem_512) == 0) {
+#if defined(OQS_ENABLE_KEM_ml_kem_512)
+		return OQS_KEM_ml_kem_512_decaps;
+#else
+		return NULL;
+#endif
+	} else if (strcasecmp(kem->method_name, OQS_KEM_alg_ml_kem_768) == 0) {
+#if defined(OQS_ENABLE_KEM_ml_kem_768)
+		return OQS_KEM_ml_kem_768_decaps;
+#else
+		return NULL;
+#endif
+	} else if (strcasecmp(kem->method_name, OQS_KEM_alg_ml_kem_1024) == 0) {
+#if defined(OQS_ENABLE_KEM_ml_kem_1024)
+		return OQS_KEM_ml_kem_1024_decaps;
+#else
+		return NULL;
+#endif
+	}
+	return NULL;
+}
+
+/* ML-KEM implicit-rejection binding testcase.
+ *
+ * FIPS 203 mandates implicit rejection for malformed ciphertexts: decapsulation
+ * of an invalid, correctly-sized ciphertext still returns OQS_SUCCESS, but the
+ * returned shared secret is the rejection value K' = H(z || c), where z is the
+ * 32-byte rejection seed embedded in the recipient's secret key and c is the
+ * complete received ciphertext. A success return code therefore does not mean
+ * the ciphertext was valid; correctness must be established through the shared
+ * secret itself.
+ *
+ * This test protects the key/ciphertext binding of the rejection material:
+ *   1. a valid encapsulation still yields the original shared secret;
+ *   2. the rejection value is deterministic for a fixed (key, ciphertext) pair
+ *      and equals FIPS 203's H(z || c) construction;
+ *   3. the rejection value changes when the ciphertext changes (no fixed or
+ *      reused rejection output across ciphertexts);
+ *   4. the rejection value changes when the recipient key identity changes
+ *      (no reuse of one key's rejection output for another key);
+ *   5. the generic OQS_KEM_decaps() entry and the algorithm-specific
+ *      OQS_KEM_ml_kem_*_decaps() entry give identical semantics.
+ * The caller's ciphertext and secret key buffers are never modified.
+ */
+static bool mlkem_rej_binding_testcase(OQS_KEM *kem, const uint8_t *ciphertext, const uint8_t *secret_key,
+                                       const uint8_t *shared_secret_e) {
+	// sanity checks
+	if ((kem == NULL) || (ciphertext == NULL) || (secret_key == NULL) || (shared_secret_e == NULL)) {
+		fprintf(stderr, "ERROR: inputs NULL!\n");
+		return false;
+	}
+	// Only run tests for ML-KEM
+	if (!(strcasecmp(kem->method_name, OQS_KEM_alg_ml_kem_512) == 0 ||
+	      strcasecmp(kem->method_name, OQS_KEM_alg_ml_kem_768) == 0 ||
+	      strcasecmp(kem->method_name, OQS_KEM_alg_ml_kem_1024) == 0)) {
+		return true;
+	}
+	// ML-KEM shared secrets and rejection seeds are always 32 bytes
+	if (kem->length_shared_secret != MLKEM_SECRET_LEN) {
+		fprintf(stderr, "ERROR: unexpected ML-KEM shared secret length %zu\n", kem->length_shared_secret);
+		return false;
+	}
+
+	bool retval = false;
+	const size_t ss_len = kem->length_shared_secret;
+	const size_t ct_len = kem->length_ciphertext;
+	const size_t sk_len = kem->length_secret_key;
+	const size_t z_off = sk_len - MLKEM_SECRET_LEN; // z is the final 32 bytes of sk
+	const size_t z_c_len = MLKEM_SECRET_LEN + ct_len;
+
+	uint8_t *ct_b = NULL;
+	uint8_t *ct_c = NULL;
+	uint8_t *z_c = NULL;
+	uint8_t *ss_valid = NULL;
+	uint8_t *ss_b_1 = NULL;
+	uint8_t *ss_b_2 = NULL;
+	uint8_t *ss_b_exp = NULL;
+	uint8_t *ss_c_1 = NULL;
+	uint8_t *ss_c_exp = NULL;
+	uint8_t *ss_b_alg = NULL;
+	uint8_t *ss_other = NULL;
+	uint8_t *ss_other_exp = NULL;
+
+	ct_b = OQS_MEM_malloc(ct_len);
+	ct_c = OQS_MEM_malloc(ct_len);
+	z_c = OQS_MEM_malloc(z_c_len);
+	ss_valid = OQS_MEM_malloc(ss_len);
+	ss_b_1 = OQS_MEM_malloc(ss_len);
+	ss_b_2 = OQS_MEM_malloc(ss_len);
+	ss_b_exp = OQS_MEM_malloc(ss_len);
+	ss_c_1 = OQS_MEM_malloc(ss_len);
+	ss_c_exp = OQS_MEM_malloc(ss_len);
+	ss_b_alg = OQS_MEM_malloc(ss_len);
+	ss_other = OQS_MEM_malloc(ss_len);
+	ss_other_exp = OQS_MEM_malloc(ss_len);
+	if ((ct_b == NULL) || (ct_c == NULL) || (z_c == NULL) ||
+	    (ss_valid == NULL) || (ss_b_1 == NULL) || (ss_b_2 == NULL) || (ss_b_exp == NULL) ||
+	    (ss_c_1 == NULL) || (ss_c_exp == NULL) || (ss_b_alg == NULL) || (ss_other == NULL) ||
+	    (ss_other_exp == NULL)) {
+		fprintf(stderr, "ERROR: OQS_MEM_malloc failed\n");
+		goto cleanup;
+	}
+
+	// A second, independent key identity for the cross-key binding check
+	OQS_KEM *kem_other = NULL;
+	uint8_t *pk_other = NULL;
+	uint8_t *sk_other = NULL;
+	kem_other = OQS_KEM_new(kem->method_name);
+	if (kem_other == NULL) {
+		fprintf(stderr, "ERROR: OQS_KEM_new failed for second key identity\n");
+		goto cleanup;
+	}
+	pk_other = OQS_MEM_malloc(kem_other->length_public_key);
+	sk_other = OQS_MEM_malloc(kem_other->length_secret_key);
+	if ((pk_other == NULL) || (sk_other == NULL)) {
+		fprintf(stderr, "ERROR: OQS_MEM_malloc failed for second key identity\n");
+		goto cleanup;
+	}
+	OQS_STATUS rc;
+	rc = OQS_KEM_keypair(kem_other, pk_other, sk_other);
+	OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+	if (rc != OQS_SUCCESS) {
+		fprintf(stderr, "ERROR: OQS_KEM_keypair failed for second key identity\n");
+		goto cleanup;
+	}
+
+	/* Build two distinct, correctly-sized invalid ciphertexts. Random byte
+	 * strings are invalid with overwhelming probability; force a difference
+	 * between them deterministically and make ct_b differ from the valid
+	 * ciphertext handed in by the caller. */
+	OQS_randombytes(ct_b, ct_len);
+	OQS_TEST_CT_DECLASSIFY(ct_b, ct_len);
+	memcpy(ct_c, ct_b, ct_len);
+	ct_c[0] ^= 0x01;
+	OQS_TEST_CT_DECLASSIFY(ct_c, ct_len);
+	if (memcmp(ct_b, ciphertext, ct_len) == 0) {
+		ct_b[0] ^= 0x01;
+		ct_c[0] ^= 0x01; // keep ct_b and ct_c distinct
+		OQS_TEST_CT_DECLASSIFY(ct_b, ct_len);
+		OQS_TEST_CT_DECLASSIFY(ct_c, ct_len);
+	}
+
+	/* Baseline: the legitimate encapsulation keeps producing the original
+	 * shared secret, through the generic entry point. */
+	rc = OQS_KEM_decaps(kem, ss_valid, ciphertext, secret_key);
+	OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+	if (rc != OQS_SUCCESS) {
+		fprintf(stderr, "ERROR: OQS_KEM_decaps failed on the valid ciphertext\n");
+		goto cleanup;
+	}
+	OQS_TEST_CT_DECLASSIFY(ss_valid, ss_len);
+	OQS_TEST_CT_DECLASSIFY(shared_secret_e, ss_len);
+	if (memcmp(ss_valid, shared_secret_e, ss_len) != 0) {
+		fprintf(stderr, "ERROR: valid encapsulation no longer yields the original shared secret\n");
+		goto cleanup;
+	}
+
+	/* Check 1: implicit rejection must not be signalled through the return
+	 * code. An invalid, correctly-sized ciphertext still returns OQS_SUCCESS;
+	 * the rejection is only observable in the shared secret value. */
+	rc = OQS_KEM_decaps(kem, ss_b_1, ct_b, secret_key);
+	OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+	if (rc != OQS_SUCCESS) {
+		fprintf(stderr, "ERROR: implicit rejection must return OQS_SUCCESS for a correctly-sized invalid ciphertext\n");
+		goto cleanup;
+	}
+	OQS_TEST_CT_DECLASSIFY(ss_b_1, ss_len);
+	// A success code is not correctness: the rejection value must not match
+	// the shared secret established with the valid ciphertext.
+	if (memcmp(ss_b_1, shared_secret_e, ss_len) == 0) {
+		fprintf(stderr, "ERROR: rejection output collides with the legitimate shared secret\n");
+		goto cleanup;
+	}
+
+	/* Check 2: the rejection value must equal FIPS 203's H(z || c), where z
+	 * is the rejection seed of this secret key and c is the full ciphertext. */
+	memcpy(z_c, &secret_key[z_off], MLKEM_SECRET_LEN);
+	memcpy(&z_c[MLKEM_SECRET_LEN], ct_b, ct_len);
+	OQS_SHA3_shake256(ss_b_exp, ss_len, z_c, z_c_len);
+	OQS_TEST_CT_DECLASSIFY(ss_b_exp, ss_len);
+	if (memcmp(ss_b_1, ss_b_exp, ss_len) != 0) {
+		fprintf(stderr, "ERROR: rejection output is not H(z || c) of the recipient key and full ciphertext\n");
+		OQS_print_hex_string("decaps output", ss_b_1, ss_len);
+		OQS_print_hex_string("H(z || c)   ", ss_b_exp, ss_len);
+		goto cleanup;
+	}
+
+	/* Check 3: determinism for a fixed (key, ciphertext) pair. Repeating the
+	 * same invalid decapsulation must give the identical rejection value. */
+	rc = OQS_KEM_decaps(kem, ss_b_2, ct_b, secret_key);
+	OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+	if (rc != OQS_SUCCESS) {
+		fprintf(stderr, "ERROR: repeated implicit rejection did not return OQS_SUCCESS\n");
+		goto cleanup;
+	}
+	OQS_TEST_CT_DECLASSIFY(ss_b_2, ss_len);
+	if (memcmp(ss_b_1, ss_b_2, ss_len) != 0) {
+		fprintf(stderr, "ERROR: rejection output is not deterministic for a fixed key/ciphertext pair\n");
+		goto cleanup;
+	}
+
+	/* Check 4: ciphertext binding. The second invalid ciphertext must yield a
+	 * different rejection value, and it must again equal H(z || c) computed
+	 * from that exact ciphertext - the first rejection output must not be
+	 * reused for a different ciphertext. */
+	rc = OQS_KEM_decaps(kem, ss_c_1, ct_c, secret_key);
+	OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+	if (rc != OQS_SUCCESS) {
+		fprintf(stderr, "ERROR: implicit rejection on second ciphertext did not return OQS_SUCCESS\n");
+		goto cleanup;
+	}
+	OQS_TEST_CT_DECLASSIFY(ss_c_1, ss_len);
+	memcpy(z_c, &secret_key[z_off], MLKEM_SECRET_LEN);
+	memcpy(&z_c[MLKEM_SECRET_LEN], ct_c, ct_len);
+	OQS_SHA3_shake256(ss_c_exp, ss_len, z_c, z_c_len);
+	OQS_TEST_CT_DECLASSIFY(ss_c_exp, ss_len);
+	if (memcmp(ss_c_1, ss_c_exp, ss_len) != 0) {
+		fprintf(stderr, "ERROR: rejection output for second ciphertext is not H(z || c)\n");
+		goto cleanup;
+	}
+	if (memcmp(ss_c_1, ss_b_1, ss_len) == 0) {
+		fprintf(stderr, "ERROR: rejection output was reused across different ciphertexts\n");
+		goto cleanup;
+	}
+
+	/* Check 5: key-identity binding. Decapsulating the same invalid ciphertext
+	 * under a different secret key must use that key's own rejection seed z;
+	 * one key identity's rejection output must never be reused for another. */
+	rc = OQS_KEM_decaps(kem_other, ss_other, ct_b, sk_other);
+	OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+	if (rc != OQS_SUCCESS) {
+		fprintf(stderr, "ERROR: implicit rejection under second key did not return OQS_SUCCESS\n");
+		goto cleanup;
+	}
+	OQS_TEST_CT_DECLASSIFY(ss_other, ss_len);
+	memcpy(z_c, &sk_other[kem_other->length_secret_key - MLKEM_SECRET_LEN], MLKEM_SECRET_LEN);
+	memcpy(&z_c[MLKEM_SECRET_LEN], ct_b, ct_len);
+	OQS_SHA3_shake256(ss_other_exp, ss_len, z_c, z_c_len);
+	OQS_TEST_CT_DECLASSIFY(ss_other_exp, ss_len);
+	if (memcmp(ss_other, ss_other_exp, ss_len) != 0) {
+		fprintf(stderr, "ERROR: rejection output under second key is not H(z_other || c)\n");
+		goto cleanup;
+	}
+	if (memcmp(ss_other, ss_b_1, ss_len) == 0) {
+		fprintf(stderr, "ERROR: rejection output was reused across different key identities\n");
+		goto cleanup;
+	}
+
+	/* Check 6: entry-point equivalence. The algorithm-specific
+	 * OQS_KEM_ml_kem_*_decaps() entry must return the same rejection value as
+	 * the generic OQS_KEM_decaps() entry on identical inputs. */
+	mlkem_alg_decaps_fn alg_decaps = mlkem_alg_decaps(kem);
+	if (alg_decaps == NULL) {
+		fprintf(stderr, "ERROR: could not resolve algorithm-specific decapsulation entry point\n");
+		goto cleanup;
+	}
+	rc = alg_decaps(ss_b_alg, ct_b, secret_key);
+	OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+	if (rc != OQS_SUCCESS) {
+		fprintf(stderr, "ERROR: algorithm-specific decaps entry did not return OQS_SUCCESS on invalid ciphertext\n");
+		goto cleanup;
+	}
+	OQS_TEST_CT_DECLASSIFY(ss_b_alg, ss_len);
+	if (memcmp(ss_b_alg, ss_b_1, ss_len) != 0) {
+		fprintf(stderr, "ERROR: generic and algorithm-specific decaps entries give different rejection outputs\n");
+		OQS_print_hex_string("generic entry ", ss_b_1, ss_len);
+		OQS_print_hex_string("alg-specific  ", ss_b_alg, ss_len);
+		goto cleanup;
+	}
+	// And identical semantics for the legitimate ciphertext as well
+	rc = alg_decaps(ss_b_alg, ciphertext, secret_key);
+	OQS_TEST_CT_DECLASSIFY(&rc, sizeof(rc));
+	if (rc != OQS_SUCCESS) {
+		fprintf(stderr, "ERROR: algorithm-specific decaps entry failed on the valid ciphertext\n");
+		goto cleanup;
+	}
+	OQS_TEST_CT_DECLASSIFY(ss_b_alg, ss_len);
+	if (memcmp(ss_b_alg, shared_secret_e, ss_len) != 0) {
+		fprintf(stderr, "ERROR: algorithm-specific entry does not recover the original shared secret\n");
+		goto cleanup;
+	}
+
+	retval = true;
+
+cleanup:
+	if (kem_other != NULL) {
+		OQS_MEM_secure_free(sk_other, kem_other->length_secret_key);
+		OQS_MEM_insecure_free(pk_other);
+		OQS_KEM_free(kem_other);
+	}
+	OQS_MEM_insecure_free(ct_b);
+	OQS_MEM_insecure_free(ct_c);
+	OQS_MEM_secure_free(z_c, z_c_len);
+	OQS_MEM_secure_free(ss_valid, ss_len);
+	OQS_MEM_secure_free(ss_b_1, ss_len);
+	OQS_MEM_secure_free(ss_b_2, ss_len);
+	OQS_MEM_secure_free(ss_b_exp, ss_len);
+	OQS_MEM_secure_free(ss_c_1, ss_len);
+	OQS_MEM_secure_free(ss_c_exp, ss_len);
+	OQS_MEM_secure_free(ss_b_alg, ss_len);
+	OQS_MEM_secure_free(ss_other, ss_len);
+	OQS_MEM_secure_free(ss_other_exp, ss_len);
+	return retval;
+}
 #endif //OQS_ENABLE_KEM_ML_KEM
 
 typedef struct magic_s {
@@ -281,6 +592,12 @@ static OQS_STATUS kem_test_correctness(const char *method_name, bool derand) {
 #ifdef OQS_ENABLE_KEM_ML_KEM
 	/* check mlkem rejection testcases. returns true for all other kem algos */
 	if (false == mlkem_rej_testcase(kem, ciphertext, secret_key)) {
+		goto err;
+	}
+	/* check that the implicit-rejection output stays bound to this secret
+	 * key's rejection material and to the full received ciphertext, and that
+	 * generic and algorithm-specific entries agree. no-op for other KEMs */
+	if (false == mlkem_rej_binding_testcase(kem, ciphertext, secret_key, shared_secret_e)) {
 		goto err;
 	}
 #endif

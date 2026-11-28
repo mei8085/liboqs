@@ -2231,6 +2231,10 @@ OQS_API int OQS_SIG_alg_is_enabled(const char *method_name) {
 	}
 }
 
+OQS_API OQS_AlgSelStatus OQS_SIG_select(const char *method_name, const char *const *preferences, uint8_t min_security_level, OQS_Algorithm *result) {
+	return OQS_algorithm_select(OQS_ALG_OP_SIG, method_name, preferences, min_security_level, result);
+}
+
 OQS_API OQS_SIG *OQS_SIG_new(const char *method_name) {
 	if (method_name == NULL) {
 		return NULL;

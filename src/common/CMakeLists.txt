@@ -92,6 +92,7 @@ add_library(common OBJECT ${AES_IMPL} aes/aes.c
                           ${SHA2_IMPL} sha2/sha2.c
                           ${SHA3_IMPL} sha3/sha3.c sha3/sha3x4.c
                           ${OSSL_HELPERS}
+                          algorithm_selection.c
                           common.c
                           pqclean_shims/fips202.c
                           pqclean_shims/fips202x4.c

@@ -255,6 +255,35 @@ OQS_API int OQS_SIG_STFL_alg_count(void);
 OQS_API int OQS_SIG_STFL_alg_is_enabled(const char *method_name);
 
 /**
+ * Selects an enabled stateful signature scheme satisfying a joint request.
+ *
+ * This is the SIG_STFL-typed view of OQS_algorithm_select: only stateful
+ * hash-based signature schemes are ever considered, so a name belonging to a
+ * KEM or a stateless signature scheme fails with OQS_ALG_SEL_UNKNOWN_NAME
+ * rather than matching across categories.
+ *
+ * If \p method_name is non-NULL, it must normalize (case-insensitively) to
+ * exactly one enabled stateful scheme.  Otherwise the NULL-terminated
+ * \p preferences list is consulted in order and the first enabled scheme is
+ * selected.  Stateful schemes carry no NIST security level, so
+ * \p min_security_level must be 0; any other value fails with
+ * OQS_ALG_SEL_INVALID_LEVEL.  Disabled, unknown and cross-category requests
+ * always fail with a dedicated OQS_ALG_SEL_* status; no fallback is
+ * attempted.
+ *
+ * On success \p result->instance is an OQS_SIG_STFL owned by the caller;
+ * free it with OQS_SIG_STFL_free.  The canonical name in \p result agrees
+ * with the instance and the claimed level is reported as 0.
+ *
+ * @param[in] method_name Explicit stateful signature name, or NULL.
+ * @param[in] preferences NULL-terminated preference list, used only when \p method_name is NULL; may be NULL.
+ * @param[in] min_security_level Must be 0; stateful schemes carry no NIST level.
+ * @param[out] result Selection result; populated only on success.
+ * @return OQS_ALG_SEL_SUCCESS or one of the OQS_ALG_SEL_* error statuses.
+ */
+OQS_API OQS_AlgSelStatus OQS_SIG_STFL_select(const char *method_name, const char *const *preferences, uint8_t min_security_level, OQS_Algorithm *result);
+
+/**
  * Returns 1 if liboqs was built with
  * OQS_HAZARDOUS_EXPERIMENTAL_ENABLE_SIG_STFL_KEY_SIG_GEN, meaning
  * OQS_SIG_STFL_new returns the full stateful-signature struct and

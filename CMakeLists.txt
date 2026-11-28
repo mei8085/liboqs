@@ -246,6 +246,7 @@ endif()
 
 set(PUBLIC_HEADERS ${PROJECT_SOURCE_DIR}/src/oqs.h
                    ${PROJECT_SOURCE_DIR}/src/common/aes/aes_ops.h
+                   ${PROJECT_SOURCE_DIR}/src/common/algorithm_selection.h
                    ${PROJECT_SOURCE_DIR}/src/common/common.h
                    ${PROJECT_SOURCE_DIR}/src/common/rand/rand.h
                    ${PROJECT_SOURCE_DIR}/src/common/sha2/sha2_ops.h

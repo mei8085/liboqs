@@ -663,6 +663,34 @@ OQS_API int OQS_SIG_alg_count(void);
 OQS_API int OQS_SIG_alg_is_enabled(const char *method_name);
 
 /**
+ * Selects an enabled signature scheme satisfying a joint name/level request.
+ *
+ * This is the SIG-typed view of OQS_algorithm_select: only (stateless)
+ * signature schemes are ever considered, so a name belonging to a KEM or a
+ * stateful signature scheme fails with OQS_ALG_SEL_UNKNOWN_NAME rather than
+ * matching across categories.
+ *
+ * If \p method_name is non-NULL, it must normalize (case-insensitively) to
+ * exactly one enabled signature scheme at or above
+ * \p min_security_level.  Otherwise the NULL-terminated \p preferences list
+ * is consulted in order and the first enabled scheme at or above the level
+ * is selected.  Disabled, unknown, cross-category or too-weak requests
+ * always fail with a dedicated OQS_ALG_SEL_* status; no fallback is
+ * attempted.
+ *
+ * On success \p result->instance is an OQS_SIG owned by the caller; free it
+ * with OQS_SIG_free.  The canonical name and the claimed level in \p result
+ * agree with the instance.
+ *
+ * @param[in] method_name Explicit signature name, or NULL.
+ * @param[in] preferences NULL-terminated preference list, used only when \p method_name is NULL; may be NULL.
+ * @param[in] min_security_level Minimum acceptable claimed NIST level (0..5); 0 accepts any level.
+ * @param[out] result Selection result; populated only on success.
+ * @return OQS_ALG_SEL_SUCCESS or one of the OQS_ALG_SEL_* error statuses.
+ */
+OQS_API OQS_AlgSelStatus OQS_SIG_select(const char *method_name, const char *const *preferences, uint8_t min_security_level, OQS_Algorithm *result);
+
+/**
  * Signature schemes object
  */
 typedef struct OQS_SIG {

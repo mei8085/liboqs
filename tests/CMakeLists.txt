@@ -105,6 +105,11 @@ target_link_libraries(speed_kem PRIVATE ${TEST_DEPS})
 
 set(KEM_TESTS example_kem kat_kem test_kem test_kem_mem speed_kem vectors_kem)
 
+# Joint algorithm selection API tests (covers KEM, SIG and SIG_STFL)
+add_executable(test_algorithm_selection test_algorithm_selection.c)
+target_link_libraries(test_algorithm_selection PRIVATE ${TEST_DEPS})
+set(ALGORITHM_SELECTION_TESTS test_algorithm_selection)
+
 
 # SIG API tests
 add_executable(example_sig example_sig.c)
@@ -246,7 +251,7 @@ if (CMAKE_GENERATOR MATCHES "Visual Studio")
     # With Visual studio the output of tests go into a folder with the configuration option. Force it to the same folder as if
     # generating with Ninja
     set_target_properties(
-        dump_alg_info example_sig_stfl ${KEM_TESTS} ${SIG_TESTS} ${SIG_STFL_TESTS}
+        dump_alg_info example_sig_stfl ${KEM_TESTS} ${SIG_TESTS} ${SIG_STFL_TESTS} ${ALGORITHM_SELECTION_TESTS}
         PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY_DEBUG          "${CMAKE_BINARY_DIR}/tests"
         RUNTIME_OUTPUT_DIRECTORY_RELEASE        "${CMAKE_BINARY_DIR}/tests"
@@ -262,7 +267,7 @@ add_custom_target(
     # skip long KAT tests
     COMMAND ${CMAKE_COMMAND} -E env OQS_BUILD_DIR=${CMAKE_BINARY_DIR} ${PYTHON3_EXEC} -m pytest --verbose --numprocesses=${OQS_PYTEST_NUMPROCESSES} --ignore=scripts/copy_from_upstream/repos --ignore=tests/test_kat_all.py
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    DEPENDS oqs dump_alg_info ${KEM_TESTS} ${SIG_TESTS} ${SIG_STFL_TESTS} ${UNIX_TESTS}
+    DEPENDS oqs dump_alg_info ${KEM_TESTS} ${SIG_TESTS} ${SIG_STFL_TESTS} ${ALGORITHM_SELECTION_TESTS} ${UNIX_TESTS}
     USES_TERMINAL)
 
 # One target per test suite. tests/conftest.py is the source of truth for
@@ -274,7 +279,7 @@ foreach(suite ${OQS_TEST_SUITES})
         # Source-level and CMake-configure checks: nothing needs to be built first.
         set(suite_depends "")
     else()
-        set(suite_depends oqs dump_alg_info ${KEM_TESTS} ${SIG_TESTS} ${SIG_STFL_TESTS} ${UNIX_TESTS})
+        set(suite_depends oqs dump_alg_info ${KEM_TESTS} ${SIG_TESTS} ${SIG_STFL_TESTS} ${ALGORITHM_SELECTION_TESTS} ${UNIX_TESTS})
     endif()
     add_custom_target(
         run_tests_${suite}

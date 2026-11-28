@@ -152,6 +152,33 @@ OQS_API int OQS_KEM_alg_count(void);
 OQS_API int OQS_KEM_alg_is_enabled(const char *method_name);
 
 /**
+ * Selects an enabled KEM satisfying a joint name/level request.
+ *
+ * This is the KEM-typed view of OQS_algorithm_select: only key encapsulation
+ * mechanisms are ever considered, so a name belonging to a signature scheme
+ * fails with OQS_ALG_SEL_UNKNOWN_NAME rather than matching across
+ * categories.
+ *
+ * If \p method_name is non-NULL, it must normalize (case-insensitively) to
+ * exactly one enabled KEM at or above \p min_security_level.  Otherwise the
+ * NULL-terminated \p preferences list is consulted in order and the first
+ * enabled KEM at or above the level is selected.  Disabled, unknown,
+ * cross-category or too-weak requests always fail with a dedicated
+ * OQS_ALG_SEL_* status; no fallback is attempted.
+ *
+ * On success \p result->instance is an OQS_KEM owned by the caller; free it
+ * with OQS_KEM_free.  The canonical name and the claimed level in \p result
+ * agree with the instance.
+ *
+ * @param[in] method_name Explicit KEM name, or NULL.
+ * @param[in] preferences NULL-terminated preference list, used only when \p method_name is NULL; may be NULL.
+ * @param[in] min_security_level Minimum acceptable claimed NIST level (0..5); 0 accepts any level.
+ * @param[out] result Selection result; populated only on success.
+ * @return OQS_ALG_SEL_SUCCESS or one of the OQS_ALG_SEL_* error statuses.
+ */
+OQS_API OQS_AlgSelStatus OQS_KEM_select(const char *method_name, const char *const *preferences, uint8_t min_security_level, OQS_Algorithm *result);
+
+/**
  * Key encapsulation mechanism object
  */
 typedef struct OQS_KEM {

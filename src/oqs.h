@@ -14,6 +14,7 @@
 #include <oqs/oqsconfig.h>
 
 #include <oqs/common.h>
+#include <oqs/algorithm_selection.h>
 #include <oqs/rand.h>
 #include <oqs/kem.h>
 #include <oqs/sig.h>

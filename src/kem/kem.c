@@ -345,6 +345,10 @@ OQS_API int OQS_KEM_alg_is_enabled(const char *method_name) {
 	}
 }
 
+OQS_API OQS_AlgSelStatus OQS_KEM_select(const char *method_name, const char *const *preferences, uint8_t min_security_level, OQS_Algorithm *result) {
+	return OQS_algorithm_select(OQS_ALG_OP_KEM, method_name, preferences, min_security_level, result);
+}
+
 OQS_API OQS_KEM *OQS_KEM_new(const char *method_name) {
 	if (method_name == NULL) {
 		return NULL;

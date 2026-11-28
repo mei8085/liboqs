@@ -2,6 +2,12 @@
  * \file rand_nist.h
  * \brief NIST DRBG
  *
+ * The DRBG state is kept per thread. Initializing it, or saving and restoring
+ * its state, therefore only affects the cryptographic operations that the
+ * calling thread performs afterwards: concurrent threads do not share a random
+ * stream, and the material a thread produces for a given call sequence does
+ * not depend on how other threads interleave their calls.
+ *
  * SPDX-License-Identifier: MIT
  */
 
@@ -18,7 +24,8 @@ typedef struct {
 } OQS_NIST_DRBG_struct;
 
 /**
- * Initializes the NIST DRBG with a given seed and with 256-bit security.
+ * Initializes the NIST DRBG of the calling thread with a given seed and with
+ * 256-bit security.
  *
  * @param[in] entropy_input The seed; must be exactly 48 bytes
  * @param[in] personalization_string An optional personalization string;
@@ -27,7 +34,8 @@ typedef struct {
 void OQS_randombytes_nist_kat_init_256bit(const uint8_t *entropy_input, const uint8_t *personalization_string);
 
 /**
- * Fills the given memory with the requested number of pseudorandom bytes using the NIST DRBG.
+ * Fills the given memory with the requested number of pseudorandom bytes using
+ * the calling thread's NIST DRBG.
  *
  * @param[out] random_array Pointer to the memory to fill with (pseudo)random bytes
  * @param[in] bytes_to_read The number of random bytes to read into memory
@@ -35,12 +43,12 @@ void OQS_randombytes_nist_kat_init_256bit(const uint8_t *entropy_input, const ui
 void OQS_randombytes_nist_kat(uint8_t *random_array, size_t bytes_to_read);
 
 /**
- * Writes the current state of the NIST DRBG into the provided memory.
+ * Writes the current state of the calling thread's NIST DRBG into the provided memory.
  */
 void OQS_randombytes_nist_kat_get_state(void *out);
 
 /**
- * Overwrites the current state of the NIST DRBG from the provided memory.
+ * Overwrites the current state of the calling thread's NIST DRBG from the provided memory.
  */
 void OQS_randombytes_nist_kat_set_state(const void *in);
 

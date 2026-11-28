@@ -180,8 +180,18 @@ target_link_libraries(test_sig_mem PRIVATE ${TEST_DEPS})
 add_executable(speed_sig speed_sig.c)
 target_link_libraries(speed_sig PRIVATE ${TEST_DEPS})
 
+add_executable(test_rand_thread_isolation test_rand_thread_isolation.c)
+target_link_libraries(test_rand_thread_isolation PRIVATE ${TEST_DEPS})
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND BUILD_SHARED_LIBS)
+    # workaround for Windows .dll
+    if(CMAKE_CROSSCOMPILING)
+        target_link_options(test_rand_thread_isolation PRIVATE -Wl,--allow-multiple-definition)
+    else()
+        target_link_options(test_rand_thread_isolation PRIVATE "/FORCE:MULTIPLE")
+    endif()
+endif()
 
-set(SIG_TESTS example_sig kat_sig test_sig test_sig_mem speed_sig vectors_sig)
+set(SIG_TESTS example_sig kat_sig test_sig test_sig_mem speed_sig vectors_sig test_rand_thread_isolation)
 
 # SIG_STFL API tests
 add_executable(test_sig_stfl test_sig_stfl.c test_helpers.c)

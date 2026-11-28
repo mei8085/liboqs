@@ -29,7 +29,30 @@ You are solely responsible for determining the appropriateness of using and dist
 
 void OQS_randombytes_nist_kat(unsigned char *x, size_t xlen);
 
-static OQS_NIST_DRBG_struct DRBG_ctx;
+/*
+ * The DRBG state is thread-local. Deterministic randomness is a source of
+ * cryptographic material, so if two threads shared one state, seeding in one
+ * thread would reset the stream another thread is drawing from, and saving or
+ * restoring state in one thread would make another thread replay or skip
+ * material. Keeping the state private to each thread means that initialization
+ * and get/set_state only affect the calling thread's subsequent operations, so
+ * the material produced by a given call sequence does not depend on how
+ * concurrent operations interleave.
+ *
+ * Thread-local storage is compiled away for embedded and UEFI builds: they run
+ * without liboqs threading support and may not provide thread-local storage,
+ * and the C11 machinery can be too expensive there. MSVC spells the qualifier
+ * __declspec(thread); GCC and Clang use the C11 keyword.
+ */
+#if defined(OQS_EMBEDDED_BUILD) || defined(OQS_SYS_UEFI)
+#define OQS_RAND_NIST_THREAD_LOCAL
+#elif defined(_MSC_VER)
+#define OQS_RAND_NIST_THREAD_LOCAL __declspec(thread)
+#else
+#define OQS_RAND_NIST_THREAD_LOCAL _Thread_local
+#endif
+
+static OQS_RAND_NIST_THREAD_LOCAL OQS_NIST_DRBG_struct DRBG_ctx;
 static void AES256_CTR_DRBG_Update(unsigned char *provided_data, unsigned char *Key, unsigned char *V);
 
 // Use whatever AES implementation you have. This uses AES from openSSL library
